@@ -2,17 +2,22 @@
 
 import {
   ArrowRight, ArrowUpRight, BarChart3, Building2, ChevronRight, Factory,
-  FileSearch, Filter, GitCompareArrows, Globe2, Layers3, Network, RefreshCw, ShieldCheck,
+  Download, FileSearch, Filter, GitCompareArrows, Globe2, Layers3, Network, RefreshCw, ShieldCheck,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   brandLineages, corporateEvents, corporateWorkflows, ownershipGroups,
   type CorporateEvent,
 } from "./corporate-data";
+import {
+  allExecutiveMovements, executiveMovementsForWindow, executiveWindowLabel,
+  executiveWindowPurpose, groupExecutiveMovements, type ExecutiveMovement,
+  type ExecutiveWindowDays,
+} from "./executive-movement";
 
 const referenceDate = new Date("2026-08-20T00:00:00Z");
 const latestCorporateEventId = [...corporateEvents].sort((left, right) => right.announcedAt.localeCompare(left.announcedAt))[0].id;
-type View = "Market activity" | "Brand lineage" | "Ownership map" | "Research workflows";
+type View = "Executive movement" | "Market activity" | "Brand lineage" | "Ownership map" | "Research workflows";
 
 function cutoff(months: number) {
   const date = new Date(referenceDate);
@@ -27,6 +32,53 @@ function monthLabel(value: string) {
 function quarter(value: string) {
   const date = new Date(`${value}T00:00:00Z`);
   return `${date.getUTCFullYear()} Q${Math.floor(date.getUTCMonth() / 3) + 1}`;
+}
+
+function exportMovementBrief(days: ExecutiveWindowDays, events: ExecutiveMovement[]) {
+  const generated = new Date();
+  const cutoffDate = new Date(generated.getTime());
+  cutoffDate.setUTCDate(cutoffDate.getUTCDate() - days);
+  const grouped = groupExecutiveMovements(events);
+  const sections = grouped.length ? grouped.map((group) => `## ${group.category}\n${group.events.map((event) => `- **${event.date} — ${event.company}: ${event.title}**\n  - ${event.summary}\n  - Executive implication: ${event.executiveImplication}\n  - Source (${event.sourceTier}): ${event.sourceUrl}`).join("\n")}`).join("\n\n") : "## Verified movement\n- No retained events fall inside this window. This identifies a collection or freshness gap; it does not prove no market movement occurred.";
+  const content = `# ${executiveWindowLabel(days)} Executive Movement Brief\n\n**Generated:** ${generated.toISOString()}\n**Window:** ${cutoffDate.toISOString().slice(0, 10)} through ${generated.toISOString().slice(0, 10)}\n**Purpose:** ${executiveWindowPurpose(days)}\n**Verified movements:** ${events.length}\n\n${sections}\n\n## Evidence boundary\nOfficial statements establish that an announcement was made. Product availability, packaging, adoption, comparative performance, and strategic implications require validation.\n`;
+  const url = URL.createObjectURL(new Blob([content], { type: "text/markdown" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `ehs-executive-movement-${days === 180 ? "six-month" : `${days}-day`}.md`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function ExecutiveMovementView({ days, events }: { days: ExecutiveWindowDays; events: ExecutiveMovement[] }) {
+  const [selectedId, setSelectedId] = useState(events[0]?.id ?? "");
+  const selected = events.find((event) => event.id === selectedId) ?? events[0];
+  const grouped = useMemo(() => groupExecutiveMovements(events), [events]);
+  const companyCounts = useMemo(() => Array.from(new Set(events.map((event) => event.company))).map((company) => ({
+    company,
+    count: events.filter((event) => event.company === company).length,
+  })).sort((left, right) => right.count - left.count), [events]);
+  const highMateriality = events.filter((event) => event.materiality === "High").length;
+
+  return <>
+    <div className="movement-purpose panel">
+      <span><b>{executiveWindowLabel(days)} view</b><small>{executiveWindowPurpose(days)}</small></span>
+      <button onClick={() => exportMovementBrief(days, events)}><Download size={13} /> Export brief</button>
+    </div>
+    <div className="movement-kpis">
+      <article className="panel"><span>Verified movements</span><strong>{events.length}</strong><small>source-linked records</small></article>
+      <article className="panel"><span>High materiality</span><strong>{highMateriality}</strong><small>platform, AI, or corporate moves</small></article>
+      <article className="panel"><span>Organizations</span><strong>{companyCounts.length}</strong><small>companies in motion</small></article>
+      <article className="panel"><span>Movement categories</span><strong>{grouped.length}</strong><small>active strategic lenses</small></article>
+    </div>
+    <div className="movement-summary-grid">
+      <article className="panel movement-category-board"><header><div><span className="section-label">Movement mix</span><h3>What changed</h3></div><mark>{events.length} events</mark></header>{grouped.length ? grouped.map((group) => <section key={group.category}><span><b>{group.category}</b><small>{group.events[0]?.title}</small></span><strong>{group.events.length}</strong></section>) : <div className="movement-empty"><b>No verified movement in this window</b><span>Run the official-source refresh and review collection coverage.</span></div>}</article>
+      <article className="panel movement-company-board"><header><div><span className="section-label">Competitive tempo</span><h3>Most active organizations</h3></div><mark>Selected window</mark></header>{companyCounts.length ? companyCounts.slice(0, 8).map((item) => <section key={item.company}><b>{item.company}</b><strong>{item.count}</strong></section>) : <div className="movement-empty"><b>No organization activity retained</b><span>Absence is a freshness signal, not evidence of inactivity.</span></div>}</article>
+    </div>
+    <div className="movement-workbench panel">
+      <div className="movement-list"><header><span>Date</span><span>Organization and movement</span><span>Category</span><span>Materiality</span></header>{events.map((event) => <button className={selected?.id === event.id ? "selected" : ""} onClick={() => setSelectedId(event.id)} key={event.id}><span><b>{event.date}</b><small>{event.eventType}</small></span><span><b>{event.company}</b><small>{event.title}</small></span><span>{event.category}</span><span><mark>{event.materiality}</mark><ChevronRight size={12} /></span></button>)}</div>
+      {selected ? <aside><div className="corporate-detail-top"><mark>{selected.category}</mark><small>{selected.date}</small></div><h2>{selected.title}</h2><p>{selected.summary}</p><div className="corporate-thesis"><span><b>Executive implication</b>{selected.executiveImplication}</span><span><b>Affected domains</b>{selected.affectedDomains.join(" · ")}<small>Domain mapping is directional until product and market applicability are reviewed.</small></span></div><footer><span><ShieldCheck size={13} /><b>{selected.sourceTier}</b></span><a href={selected.sourceUrl} target="_blank" rel="noreferrer">Open source <ArrowUpRight size={12} /></a></footer></aside> : <aside className="corporate-empty">No movement matches this period.</aside>}
+    </div>
+  </>;
 }
 
 function ActivityView({ filtered, selected, onSelect, domain, onDomain }: {
@@ -88,7 +140,8 @@ function WorkflowView() {
 }
 
 export function CorporateWorkspace() {
-  const [view, setView] = useState<View>("Market activity");
+  const [view, setView] = useState<View>("Executive movement");
+  const [movementWindow, setMovementWindow] = useState<ExecutiveWindowDays>(60);
   const [windowMonths, setWindowMonths] = useState(36);
   const [eventType, setEventType] = useState("All events");
   const [domain, setDomain] = useState("All domains");
@@ -105,8 +158,11 @@ export function CorporateWorkspace() {
   const identityMoves = filtered.filter((event) => ["Rebrand", "Divestiture", "Separation", "Integration"].includes(event.type)).length;
   const activeDomains = new Set(filtered.map((event) => event.domain)).size;
   const companies = new Set(filtered.flatMap((event) => [event.company, event.counterparty])).size;
+  const movementEvents = useMemo(() => executiveMovementsForWindow(movementWindow), [movementWindow]);
+  const latestMovementDate = allExecutiveMovements()[0]?.date ?? "No retained movement";
 
   const reset = () => {
+    setMovementWindow(60);
     setWindowMonths(36);
     setEventType("All events");
     setDomain("All domains");
@@ -115,15 +171,17 @@ export function CorporateWorkspace() {
 
   return <section className="corporate-atlas">
     <div className="corporate-command panel">
-      <div><Network size={17} /><span><b>Corporate activity</b><small>Transactions, ownership, identity, and integration</small></span></div>
+      <div><Network size={17} /><span><b>{view === "Executive movement" ? "Executive movement" : "Corporate activity"}</b><small>{view === "Executive movement" ? `Products, features, AI, press, partnerships, and transactions · latest retained ${latestMovementDate}` : "Transactions, ownership, identity, and integration"}</small></span></div>
+      {view === "Executive movement" && <div className="corporate-window" aria-label="Executive movement time window">{([30, 60, 180] as ExecutiveWindowDays[]).map((days) => <button className={movementWindow === days ? "selected" : ""} onClick={() => setMovementWindow(days)} key={days}>{days === 180 ? "6m" : `${days}d`}</button>)}</div>}
       {view === "Market activity" && <div className="corporate-window" aria-label="Time window">{[12, 24, 36, 60].map((months) => <button className={windowMonths === months ? "selected" : ""} onClick={() => setWindowMonths(months)} key={months}>{months}m</button>)}</div>}
       <button className="corporate-reset" onClick={reset}><RefreshCw size={13} /> Reset</button>
     </div>
 
     <nav className="corporate-subnav panel" aria-label="Corporate intelligence views">
-      {(["Market activity", "Brand lineage", "Ownership map", "Research workflows"] as View[]).map((item) => <button className={view === item ? "selected" : ""} onClick={() => setView(item)} key={item}>{item === "Market activity" ? <BarChart3 size={13} /> : item === "Brand lineage" ? <GitCompareArrows size={13} /> : item === "Ownership map" ? <Building2 size={13} /> : <Layers3 size={13} />}{item}</button>)}
+      {(["Executive movement", "Market activity", "Brand lineage", "Ownership map", "Research workflows"] as View[]).map((item) => <button className={view === item ? "selected" : ""} onClick={() => setView(item)} key={item}>{item === "Executive movement" ? <Network size={13} /> : item === "Market activity" ? <BarChart3 size={13} /> : item === "Brand lineage" ? <GitCompareArrows size={13} /> : item === "Ownership map" ? <Building2 size={13} /> : <Layers3 size={13} />}{item}</button>)}
     </nav>
 
+    {view === "Executive movement" && <ExecutiveMovementView days={movementWindow} events={movementEvents} />}
     {view === "Market activity" && <>
       <div className="corporate-kpis">
         <article className="panel"><BarChart3 size={15} /><span>Verified moves</span><strong>{filtered.length}</strong><small>primary-source records</small></article>

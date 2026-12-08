@@ -2,9 +2,10 @@
 
 import { Download, RefreshCw, Search, ShieldCheck, TimerReset } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { competitors } from "./competitor-data";
-import { deepCompetitorIntelligence } from "./competitor-intelligence";
-import { corporateEvents } from "./corporate-data";
+import {
+  executiveMovementsForWindow, executiveWindowLabel, executiveWindowPurpose,
+  groupExecutiveMovements, type ExecutiveWindowDays,
+} from "./executive-movement";
 import type { OperationsSnapshot, SourceRun } from "./intelligence-operations";
 
 function download(name: string, content: string, type = "text/markdown") {
@@ -24,22 +25,19 @@ function ageLabel(checkedAt: string | null) {
   return `${Math.round(minutes / 1440)}d ago`;
 }
 
-function buildExecutiveBrief(months: 1 | 6, snapshot: OperationsSnapshot) {
+function buildExecutiveBrief(days: ExecutiveWindowDays, snapshot: OperationsSnapshot) {
   const now = new Date();
   const cutoff = new Date(now);
-  cutoff.setUTCMonth(cutoff.getUTCMonth() - months);
-  const corporate = corporateEvents.filter((event) => new Date(`${event.announcedAt}T00:00:00Z`) >= cutoff);
-  const competitorActivity = Object.values(deepCompetitorIntelligence).flatMap((profile) => profile.activity.map((event) => ({ ...event, competitorId: profile.competitorId }))).filter((event) => new Date(`${event.date}T00:00:00Z`) >= cutoff).sort((left, right) => right.date.localeCompare(left.date));
+  cutoff.setUTCDate(cutoff.getUTCDate() - days);
+  const movements = executiveMovementsForWindow(days, now);
+  const grouped = groupExecutiveMovements(movements);
   const runMap = new Map(snapshot.runs.map((run) => [run.sourceId, run]));
   const healthy = snapshot.sources.filter((source) => runMap.get(source.id)?.status === "healthy").length;
   const stale = snapshot.sources.length - healthy;
-  const label = months === 1 ? "30-Day" : "Six-Month";
-  const corporateLines = corporate.length ? corporate.map((event) => `- ${event.announcedAt} — ${event.company}: ${event.headline}\n  - Source: ${event.sourceUrl}`).join("\n") : "- No verified corporate events fall inside this period in the current retained dataset.";
-  const competitorLines = competitorActivity.length ? competitorActivity.slice(0, 30).map((event) => {
-    const company = competitors.find((item) => item.id === event.competitorId)?.name ?? event.competitorId;
-    return `- ${event.date} — ${company}: ${event.title}\n  - ${event.summary}\n  - Source: ${event.sourceUrl}`;
-  }).join("\n") : "- No dated competitor changes fall inside this period in the current retained dataset.";
-  return `# ${label} EHS Market Intelligence Brief\n\n**Generated:** ${now.toISOString()}\n**Window:** ${cutoff.toISOString().slice(0, 10)} through ${now.toISOString().slice(0, 10)}\n**Source registry:** ${snapshot.sources.length} monitored surfaces\n**Source health:** ${healthy} currently verified · ${stale} not checked, blocked, or degraded\n**Persistence:** ${snapshot.persistence === "database" ? "Durable run history connected" : "Database not connected; run history is session-only"}\n\n## Executive Summary\n\nThis export separates verified source events from analyst interpretation. Absence of an event means the current retained evidence set contains no matching record; it does not prove that no change occurred.\n\n## Corporate Activity\n${corporateLines}\n\n## Competitor Movement\n${competitorLines}\n\n## Operating Notes\n- Claims require a named source and retrieval date.\n- Official company statements do not establish product delivery or customer adoption.\n- Regulatory tags remain applicability candidates until reviewed.\n- Confidential internal evidence is excluded until authenticated storage is connected.\n`;
+  const label = executiveWindowLabel(days);
+  const categorySummary = grouped.length ? grouped.map((group) => `- ${group.category}: ${group.events.length}`).join("\n") : "- No retained events fall inside this window.";
+  const movementSections = grouped.length ? grouped.map((group) => `## ${group.category}\n${group.events.map((event) => `- **${event.date} — ${event.company}: ${event.title}**\n  - ${event.summary}\n  - Executive implication: ${event.executiveImplication}\n  - Materiality: ${event.materiality}\n  - Source (${event.sourceTier}): ${event.sourceUrl}`).join("\n")}`).join("\n\n") : "## Verified Movement\n- No dated movements fall inside this window in the retained evidence set. This does not prove no change occurred; it identifies a refresh and coverage requirement.";
+  return `# ${label} EHS Executive Movement Brief\n\n**Generated:** ${now.toISOString()}\n**Window:** ${cutoff.toISOString().slice(0, 10)} through ${now.toISOString().slice(0, 10)}\n**Purpose:** ${executiveWindowPurpose(days)}\n**Verified movements:** ${movements.length}\n**Source registry:** ${snapshot.sources.length} monitored surfaces\n**Source health:** ${healthy} currently verified · ${stale} not checked, blocked, or degraded\n**Persistence:** ${snapshot.persistence === "database" ? "Durable run history connected" : "Database not connected; run history is session-only"}\n\n## Executive Summary\n${categorySummary}\n\nThis export separates sourced events from analyst interpretation. Absence of an event means the retained evidence set contains no matching record; it does not prove that no change occurred.\n\n${movementSections}\n\n## Operating Notes\n- Claims require a named source, event date, and retrieval record.\n- Official company statements do not establish product delivery, adoption, or comparative superiority.\n- Product availability, packaging, and market applicability require validation.\n- Confidential internal evidence is excluded from this public-safe export.\n`;
 }
 
 export function OperationsWorkspace() {
@@ -114,8 +112,9 @@ export function OperationsWorkspace() {
     </div>
     <div className="ops-export-bar">
       <span><ShieldCheck size={14} /><b>Executive outputs</b><small>Source-linked Markdown and CSV</small></span>
-      <button disabled={!snapshot} onClick={() => snapshot && download("ehs-intelligence-30-day-brief.md", buildExecutiveBrief(1, { ...snapshot, runs }))}><Download size={13} /> 30-day brief</button>
-      <button disabled={!snapshot} onClick={() => snapshot && download("ehs-intelligence-six-month-brief.md", buildExecutiveBrief(6, { ...snapshot, runs }))}><Download size={13} /> Six-month brief</button>
+      <button disabled={!snapshot} onClick={() => snapshot && download("ehs-executive-movement-30-day.md", buildExecutiveBrief(30, { ...snapshot, runs }))}><Download size={13} /> 30-day brief</button>
+      <button disabled={!snapshot} onClick={() => snapshot && download("ehs-executive-movement-60-day.md", buildExecutiveBrief(60, { ...snapshot, runs }))}><Download size={13} /> 60-day brief</button>
+      <button disabled={!snapshot} onClick={() => snapshot && download("ehs-executive-movement-six-month.md", buildExecutiveBrief(180, { ...snapshot, runs }))}><Download size={13} /> Six-month brief</button>
       <button disabled={!snapshot} onClick={exportRegister}><Download size={13} /> Source register</button>
     </div>
     <div className="ops-filters">
