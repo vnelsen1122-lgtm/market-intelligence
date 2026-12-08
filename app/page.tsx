@@ -164,6 +164,22 @@ const dataNavigation = [
   { label: "Signals", shortLabel: "Signals" },
 ];
 
+const viewSlugs: Record<string, string> = {
+  Competitors: "competitors",
+  Markets: "markets",
+  Injuries: "injuries",
+  Products: "products",
+  Regulations: "regulations",
+  Enforcement: "enforcement",
+  "Corporate Activity": "corporate",
+  "Data Catalog": "data",
+  "Data Operations": "data-operations",
+  Sources: "sources",
+  Signals: "signals",
+};
+
+const viewsBySlug = Object.fromEntries(Object.entries(viewSlugs).map(([label, slug]) => [slug, label]));
+
 const domainCatalog = [
   { domain: "Markets", grain: "NAICS × geography × period", keys: "naics · area_fips · period", sources: "BLS QCEW · Census CBP/BDS · BEA", cadence: "Quarterly / annual", coverage: "Economic scale, growth, concentration" },
   { domain: "Competitors", grain: "Company × claim × source snapshot", keys: "company_id · canonical_url · retrieved_at", sources: "Official product, newsroom, help and release pages", cadence: "Daily / weekly", coverage: "Modules, messaging, industries, evidence changes" },
@@ -398,6 +414,17 @@ export default function Home() {
   const [selectedProductDomain, setSelectedProductDomain] = useState<keyof typeof productDomains>("Sustainability");
 
   useEffect(() => {
+    const restoreViewFromUrl = () => {
+      const view = new URLSearchParams(window.location.search).get("view");
+      setActive(view ? viewsBySlug[view] ?? "Data Catalog" : "Data Catalog");
+    };
+
+    restoreViewFromUrl();
+    window.addEventListener("popstate", restoreViewFromUrl);
+    return () => window.removeEventListener("popstate", restoreViewFromUrl);
+  }, []);
+
+  useEffect(() => {
     let activeRequest = true;
     fetch("/api/regulations")
       .then((response) => response.json())
@@ -505,10 +532,20 @@ export default function Home() {
 
   const selected = filtered.find((record) => record.id === selectedId) ?? filtered[0] ?? allRecords[0];
 
+  const setActiveView = (destination: string) => {
+    setActive(destination);
+    const slug = viewSlugs[destination];
+    if (!slug) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("view") === slug) return;
+    url.searchParams.set("view", slug);
+    window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  };
+
   const selectNavigation = (label: string) => {
     if (label === "Sustainability" || label === "Contractor Management") setSelectedProductDomain(label);
     const destination = label === "Data" ? "Data Catalog" : label === "Sustainability" || label === "Contractor Management" ? "Products" : label;
-    setActive(destination);
+    setActiveView(destination);
     setQuery("");
     if (destination === "Competitors") setFocusMode("competitor");
     if (destination === "Markets") setFocusMode("market");
@@ -522,7 +559,7 @@ export default function Home() {
     setFocusMode("market");
     setSelectedVertical(vertical);
     setSelectedSegment(segmentId ?? "All segments");
-    setActive("Markets");
+    setActiveView("Markets");
     const relatedRecord = allRecords.find((record) => record.domain === "Industries" || record.industries.includes(vertical));
     if (relatedRecord) setSelectedId(relatedRecord.id);
   };
@@ -535,7 +572,7 @@ export default function Home() {
       setSelectedVertical("All markets");
       setSelectedSegment("All segments");
     }
-    setActive("Competitors");
+    setActiveView("Competitors");
     const competitorRecord = allRecords.find((record) => record.domain === "Competitors");
     if (competitorRecord) setSelectedId(competitorRecord.id);
   };
