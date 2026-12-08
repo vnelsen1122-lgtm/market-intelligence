@@ -37,6 +37,7 @@ import { competitors } from "./competitor-data";
 import { jurisdictionCounts, jurisdictions } from "./jurisdiction-data";
 import { marketSegments, verticals, type MarketSegment } from "./market-data";
 import { importContract, sourceRegistry } from "./source-registry";
+import { OperationsWorkspace } from "./operations-workspace";
 
 const CompetitorWorkspace = dynamic(
   () => import("./competitor-workspace").then((module) => module.CompetitorWorkspace),
@@ -590,6 +591,7 @@ export default function Home() {
 
           {active === "Data Operations" ? (
             <section className="data-operations">
+              <OperationsWorkspace />
               <div className="operations-hero panel">
                 <div><span className="panel-kicker">Ingestion control plane</span><h2>Data-rich, evidence-safe by design</h2><p>Live APIs, CSV slices, bulk archives, controlled files, and monitored websites enter through different pipelines—but publish through one provenance contract.</p></div>
                 <div className="operations-metrics"><span><b>{sourceRegistry.length}</b> sources mapped</span><span><b>{sourceRegistry.filter((source) => source.status === "Live" || source.status === "Ready").length}</b> connector-ready</span><span><b>5</b> evidence classes</span></div>

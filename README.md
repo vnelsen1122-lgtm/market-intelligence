@@ -17,3 +17,9 @@ The application is organized around governed dimensions—NAICS, organization, g
 pnpm install
 pnpm dev
 ```
+
+## Source operations
+
+The Data Operations workspace maintains the source register, checks priority or all public source surfaces, and exports source-linked 30-day and six-month briefs. Add either `DATABASE_URL` or `POSTGRES_URL` in Vercel to retain source-check history across deployments; without one, refreshes still run but their results are session-only.
+
+Production access is intended to remain behind Vercel Deployment Protection. Confidential uploads require authenticated object storage and are not persisted by the current browser-only intake preview.

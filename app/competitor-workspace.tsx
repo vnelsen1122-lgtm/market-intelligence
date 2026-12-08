@@ -265,6 +265,23 @@ export function CompetitorWorkspace({ selectedCompetitorId, onSelectCompetitor }
     download(`${selectedCompetitor.id}-${battlecardMarket.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-battle-card.md`, `# ${selectedCompetitor.name} — ${battlecardMarket} Battle Card\n\n**Exported:** ${new Date().toISOString()}\n**Research status:** ${intelligence?.researchStatus ?? "Source map only"}\n**Target market:** ${battlecardMarket}\n**Confidential layer:** Excluded from this public-safe export\n\n## Executive framing\n${battlecardFrame.angle}\n\n### Priority workflows for this market\n${battlecardFrame.priorities.map((item) => `- ${item}`).join("\n")}\n\n## Market posture\n- Motion: ${posture.motion}\n- Tier: ${posture.tier}\n- Strongest context: ${posture.strength}\n\n## Why they win\n${why}\n\n## Pressure points to validate\n${pressure}\n\n## How Novara can compete\n${novaraBaseline.strengths.map((item) => `- Lead with evidence of ${item.toLowerCase()} when it is relevant to ${battlecardMarket}.`).join("\n")}\n\nThese are Novara company statements and discovery frames, not approved comparative claims.\n\n## Product and workflow evidence\n${products}\n\n## Customer evidence\n${customers}\n\n## Questions to test\n${questions}\n\n## Sources\n${sources}\n`);
   };
 
+  const exportCompetitiveDigest = (months: 1 | 6) => {
+    const now = new Date();
+    const cutoff = new Date(now);
+    cutoff.setUTCMonth(cutoff.getUTCMonth() - months);
+    const activity = (intelligence?.activity ?? []).filter((event) => {
+      const observed = new Date(/^\d{4}$/.test(event.date) ? `${event.date}-01-01T00:00:00Z` : `${event.date}T00:00:00Z`);
+      return !Number.isNaN(observed.getTime()) && observed >= cutoff;
+    });
+    const label = months === 1 ? "30-Day" : "Six-Month";
+    const activityLines = activity.length
+      ? activity.map((event) => `- ${event.date} · ${event.type}: ${event.title}\n  - ${event.summary}\n  - Source: ${event.sourceUrl}`).join("\n")
+      : "- No dated changes fall inside this window in the retained evidence set. This does not prove no change occurred.";
+    const sources = (intelligence?.sources ?? selectedCompetitor.monitoredSurfaces.map((surface) => ({ label: surface.label, url: surface.url })))
+      .map((source) => `- ${source.label}: ${source.url}`).join("\n");
+    download(`${selectedCompetitor.id}-${months === 1 ? "30-day" : "six-month"}-competitive-digest.md`, `# ${selectedCompetitor.name} — ${label} Competitive Digest\n\n**Generated:** ${now.toISOString()}\n**Window begins:** ${cutoff.toISOString().slice(0, 10)}\n**Research status:** ${intelligence?.researchStatus ?? "Source map only"}\n\n## Current Position\n- Market tier: ${intelligence?.marketTier ?? posture.tier}\n- Buying motion: ${intelligence?.buyingMotion ?? posture.motion}\n- AI posture: ${intelligence?.ai.label ?? "Not researched"}\n\n## Verified Movement\n${activityLines}\n\n## Messaging\n- Headline: ${intelligence?.messaging?.headline ?? selectedCompetitor.statedPositioning}\n- Promise: ${intelligence?.messaging?.promise ?? "Requires a current source review."}\n- Change: ${intelligence?.messaging?.changeSummary ?? "No researched change statement is retained."}\n\n## Competitive Implications\n${(intelligence?.whyTheyWin ?? []).map((item) => `- Why they win: ${item.claim}`).join("\n") || "- No researched win themes are retained."}\n${(intelligence?.pressurePoints ?? []).map((item) => `- Validate: ${item.signal} (${item.boundary})`).join("\n") || "- No researched validation themes are retained."}\n\n## Sources\n${sources}\n\n## Evidence Boundary\nOfficial company statements establish stated positioning, not delivery, adoption, or comparative superiority. Internal and licensed evidence is excluded from this public-safe export.\n`);
+  };
+
   return <section className="ci-suite">
     <div className="ci-scope-rail panel">
       <div className="ci-suite-title"><b>Competitors</b><span>{researchCount} researched companies</span></div>
@@ -291,7 +308,7 @@ export function CompetitorWorkspace({ selectedCompetitorId, onSelectCompetitor }
     <div className="ci-profile-header panel">
       <div className="ci-company-mark"><img src={faviconFor(selectedCompetitor.officialUrl)} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} /><Building2 size={18} /></div>
       <div><span className="panel-kicker">{selectedCompetitor.archetype}</span><h2>{selectedCompetitor.name}</h2><p>{intelligence?.buyingMotion ?? selectedCompetitor.statedPositioning}</p></div>
-      <div className="ci-profile-actions">{activeTab !== "Overview" && <button className="ci-back-button" onClick={() => setActiveTab("Overview")}><ArrowRight size={12} /> Back to overview</button>}<button onClick={resetView}><RefreshCw size={12} /> Reset view</button><button onClick={() => setShowAllCompetitors(true)}>Switch competitor</button><button onClick={() => setActiveTab("Intelligence inbox")}><UploadCloud size={12} /> Add intelligence</button><a href={selectedCompetitor.officialUrl} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Official site</a></div>
+      <div className="ci-profile-actions">{activeTab !== "Overview" && <button className="ci-back-button" onClick={() => setActiveTab("Overview")}><ArrowRight size={12} /> Back to overview</button>}<button onClick={resetView}><RefreshCw size={12} /> Reset view</button><button onClick={() => setShowAllCompetitors(true)}>Switch competitor</button><button onClick={() => exportCompetitiveDigest(1)}><Download size={12} /> 30d digest</button><button onClick={() => exportCompetitiveDigest(6)}><Download size={12} /> 6m digest</button><button onClick={() => setActiveTab("Intelligence inbox")}><UploadCloud size={12} /> Add intelligence</button><a href={selectedCompetitor.officialUrl} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Official site</a></div>
     </div>
 
     <nav className="ci-tabs" aria-label="Competitor workspace sections">
