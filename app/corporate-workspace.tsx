@@ -4,7 +4,7 @@ import {
   ArrowRight, ArrowUpRight, BarChart3, Building2, ChevronRight, Factory,
   Download, FileSearch, Filter, GitCompareArrows, Globe2, Layers3, Network, RefreshCw, ShieldCheck,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   brandLineages, corporateEvents, corporateWorkflows, ownershipGroups,
   type CorporateEvent,
@@ -146,6 +146,9 @@ export function CorporateWorkspace() {
   const [eventType, setEventType] = useState("All events");
   const [domain, setDomain] = useState("All domains");
   const [selectedId, setSelectedId] = useState(latestCorporateEventId);
+  const [movementEvents, setMovementEvents] = useState<ExecutiveMovement[]>(() => executiveMovementsForWindow(60));
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshStatus, setRefreshStatus] = useState("Retained source evidence loaded");
 
   const filtered = useMemo(() => corporateEvents.filter((event) => {
     const inWindow = new Date(`${event.announcedAt}T00:00:00Z`) >= cutoff(windowMonths);
@@ -158,8 +161,27 @@ export function CorporateWorkspace() {
   const identityMoves = filtered.filter((event) => ["Rebrand", "Divestiture", "Separation", "Integration"].includes(event.type)).length;
   const activeDomains = new Set(filtered.map((event) => event.domain)).size;
   const companies = new Set(filtered.flatMap((event) => [event.company, event.counterparty])).size;
-  const movementEvents = useMemo(() => executiveMovementsForWindow(movementWindow), [movementWindow]);
   const latestMovementDate = allExecutiveMovements()[0]?.date ?? "No retained movement";
+
+  useEffect(() => {
+    setMovementEvents(executiveMovementsForWindow(movementWindow));
+  }, [movementWindow]);
+
+  const refreshExecutiveMovement = async () => {
+    setRefreshing(true);
+    setRefreshStatus("Reloading retained evidence…");
+    try {
+      const response = await fetch(`/api/executive-movement?days=${movementWindow}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("Movement refresh failed");
+      const payload = await response.json() as { generatedAt: string; events: ExecutiveMovement[] };
+      setMovementEvents(payload.events);
+      setRefreshStatus(`${payload.events.length} source-linked movements checked · ${new Date(payload.generatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`);
+    } catch {
+      setRefreshStatus("Refresh unavailable; retained evidence remains visible");
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const reset = () => {
     setMovementWindow(60);
@@ -174,6 +196,7 @@ export function CorporateWorkspace() {
       <div><Network size={17} /><span><b>{view === "Executive movement" ? "Executive movement" : "Corporate activity"}</b><small>{view === "Executive movement" ? `Products, features, AI, press, partnerships, and transactions · latest retained ${latestMovementDate}` : "Transactions, ownership, identity, and integration"}</small></span></div>
       {view === "Executive movement" && <div className="corporate-window" aria-label="Executive movement time window">{([30, 60, 180] as ExecutiveWindowDays[]).map((days) => <button className={movementWindow === days ? "selected" : ""} onClick={() => setMovementWindow(days)} key={days}>{days === 180 ? "6m" : `${days}d`}</button>)}</div>}
       {view === "Market activity" && <div className="corporate-window" aria-label="Time window">{[12, 24, 36, 60].map((months) => <button className={windowMonths === months ? "selected" : ""} onClick={() => setWindowMonths(months)} key={months}>{months}m</button>)}</div>}
+      {view === "Executive movement" && <button className="corporate-reset" onClick={refreshExecutiveMovement} disabled={refreshing} title={refreshStatus}><RefreshCw className={refreshing ? "refresh-spin" : ""} size={13} /> Refresh sources</button>}
       <button className="corporate-reset" onClick={reset}><RefreshCw size={13} /> Reset</button>
     </div>
 

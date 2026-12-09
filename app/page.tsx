@@ -146,6 +146,28 @@ type IntelligenceFeed = {
   };
 };
 
+function regulationIntelligenceRecords(payload: FeedResponse): IntelligenceRecord[] {
+  return payload.records.map((item) => ({
+    id: `fr-${item.documentNumber}`,
+    domain: "Regulations",
+    title: item.title,
+    summary: item.abstract || "Federal Register document available for structured review.",
+    industries: ["Requires applicability review"],
+    geographies: ["United States"],
+    agencies: item.agencies,
+    entities: ["Federal rulemaking"],
+    reliability: "Verified Fact",
+    published: item.publicationDate,
+    retrieved: payload.retrievedAt.slice(0, 10),
+    sourceName: "Federal Register API",
+    sourceUrl: item.htmlUrl,
+    sourceType: "Live primary government feed",
+    evidence: "This record was retrieved directly from the Federal Register public API. Applicability and business implications require separate review.",
+    methodology: "Preserve the Federal Register document number and publication date. Do not infer obligations, effective dates, or affected industries from the title alone.",
+    related: ["Agency docket", "eCFR comparison", "Applicability review", "Industry mapping"],
+  }));
+}
+
 const navigation = [
   { label: "Competitors", icon: Building2 },
   { label: "Markets", icon: Factory },
@@ -412,6 +434,10 @@ export default function Home() {
   const [regulationStage, setRegulationStage] = useState("All stages");
   const [contextOpen, setContextOpen] = useState(false);
   const [selectedProductDomain, setSelectedProductDomain] = useState<keyof typeof productDomains>("Sustainability");
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshMessage, setRefreshMessage] = useState("Ready to refresh current sources");
+  const [lastRefreshAt, setLastRefreshAt] = useState<string | null>(null);
+  const [workspaceRefreshToken, setWorkspaceRefreshToken] = useState(0);
 
   useEffect(() => {
     const restoreViewFromUrl = () => {
@@ -433,25 +459,7 @@ export default function Home() {
         setFeedStatus(payload.status);
         setRegulatoryDocuments(payload.records);
         setSelectedRegulationNumber((current) => current || payload.records[0]?.documentNumber || "");
-        setLiveRecords(payload.records.map((item) => ({
-          id: `fr-${item.documentNumber}`,
-          domain: "Regulations",
-          title: item.title,
-          summary: item.abstract || "Federal Register document available for structured review.",
-          industries: ["Requires applicability review"],
-          geographies: ["United States"],
-          agencies: item.agencies,
-          entities: ["Federal rulemaking"],
-          reliability: "Verified Fact",
-          published: item.publicationDate,
-          retrieved: payload.retrievedAt.slice(0, 10),
-          sourceName: "Federal Register API",
-          sourceUrl: item.htmlUrl,
-          sourceType: "Live primary government feed",
-          evidence: "This record was retrieved directly from the Federal Register public API. Applicability and business implications require separate review.",
-          methodology: "Preserve the Federal Register document number and publication date. Do not infer obligations, effective dates, or affected industries from the title alone.",
-          related: ["Agency docket", "eCFR comparison", "Applicability review", "Industry mapping"],
-        })));
+        setLiveRecords(regulationIntelligenceRecords(payload));
       })
       .catch(() => {
         if (activeRequest) setFeedStatus("degraded");
@@ -590,6 +598,64 @@ export default function Home() {
     setFocusMode(active === "Competitors" ? "competitor" : "market");
   };
 
+  const refreshActiveWorkspace = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshMessage(`Refreshing ${active.toLowerCase()} sources…`);
+    try {
+      if (active === "Regulations" || active === "Data Catalog") {
+        const response = await fetch("/api/regulations?refresh=1", { cache: "no-store" });
+        if (!response.ok) throw new Error("Regulation refresh failed");
+        const payload = await response.json() as FeedResponse;
+        setFeedStatus(payload.status);
+        setRegulatoryDocuments(payload.records);
+        setLiveRecords(regulationIntelligenceRecords(payload));
+      }
+
+      if (active === "Markets" || active === "Data Catalog") {
+        const response = await fetch("/api/intelligence?refresh=1", { cache: "no-store" });
+        if (!response.ok) throw new Error("Market refresh failed");
+        const payload = await response.json() as IntelligenceFeed;
+        setIntelligenceFeed(payload);
+        setDataFeedStatus(payload.economic.status === "live" || payload.regulatory.status === "live" ? "live" : "degraded");
+        if (active === "Markets") setWorkspaceRefreshToken((value) => value + 1);
+      }
+
+      if (active === "Competitors") {
+        const [scanResponse, feedResponse] = await Promise.all([
+          fetch("/api/competitors/scan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ competitorId: selectedCompetitor.id }) }),
+          fetch("/api/competitors/feed", { cache: "no-store" }),
+        ]);
+        if (!scanResponse.ok || !feedResponse.ok) throw new Error("Competitor refresh incomplete");
+      }
+
+      if (active === "Corporate Activity") {
+        const response = await fetch("/api/executive-movement?days=60", { cache: "no-store" });
+        if (!response.ok) throw new Error("Corporate refresh failed");
+      }
+
+      if (!["Regulations", "Markets", "Competitors", "Corporate Activity", "Data Catalog"].includes(active)) {
+        const domain = active === "Injuries" ? "Injuries" : active === "Enforcement" ? "Enforcement" : undefined;
+        const response = await fetch("/api/operations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scope: domain ? "all" : "priority", domain }),
+        });
+        if (!response.ok) throw new Error("Source check failed");
+      }
+
+      const completedAt = new Date();
+      setLastRefreshAt(completedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
+      setRefreshMessage(active === "Injuries" || active === "Enforcement"
+        ? "Source availability checked; retained records were not re-imported"
+        : `${active} sources refreshed`);
+    } catch {
+      setRefreshMessage("Refresh incomplete; the last successful snapshot remains visible");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const exportRecord = () => {
     const payload = JSON.stringify({ exportedAt: new Date().toISOString(), record: selected }, null, 2);
     const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
@@ -616,7 +682,7 @@ export default function Home() {
           <div className="topbar">
             {isDataSection ? <nav className="section-nav" aria-label="Data areas">{dataNavigation.map((item) => <button className={active === item.label ? "active" : ""} onClick={() => selectNavigation(item.label)} key={item.label}>{item.shortLabel}</button>)}</nav> : <div className="active-path"><span>Active</span><b>{active}</b></div>}
             {supportsHeaderSearch && <div className="search-wrap"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchPlaceholder} /></div>}
-            <div className="source-status"><span className={`system-pill ${feedStatus}`}><i /> Rules {feedStatus}</span><span className={`system-pill ${dataFeedStatus}`}><i /> Markets {dataFeedStatus}</span><button onClick={() => selectNavigation("Sources")}>Sources <ArrowUpRight size={12} /></button></div>{supportsHeaderExport && <button className="export-button" onClick={exportRecord}><Download size={14} /> Export</button>}
+            <div className="source-status"><span className="refresh-message" aria-live="polite" title={refreshMessage}>{refreshMessage}</span><button className="global-refresh" onClick={refreshActiveWorkspace} disabled={refreshing} title={`Rerun source checks for ${active}`}><RefreshCw className={refreshing ? "refresh-spin" : ""} size={12} /><span>{refreshing ? "Refreshing" : "Refresh"}{lastRefreshAt && <small>{lastRefreshAt}</small>}</span></button><span className={`system-pill ${feedStatus}`}><i /> Rules {feedStatus}</span><span className={`system-pill ${dataFeedStatus}`}><i /> Markets {dataFeedStatus}</span><button onClick={() => selectNavigation("Sources")}>Sources <ArrowUpRight size={12} /></button></div>{supportsHeaderExport && <button className="export-button" onClick={exportRecord}><Download size={14} /> Export</button>}
           </div>
         </header>
 
@@ -683,7 +749,7 @@ export default function Home() {
                 <div className="dimension-register panel"><div className="dimension-register-heading"><span className="panel-kicker">Conformed dimensions</span><h2>Shared keys make every cross-section reproducible</h2><p>These hierarchies persist across tabs. Unknown mappings remain null and visible; they are never guessed into a category.</p></div><div className="dimension-register-list">{sharedDimensions.map((dimension) => <div key={dimension.name}><b>{dimension.name}</b><code>{dimension.hierarchy}</code><span>{dimension.use}</span></div>)}</div></div>
                 <div className="catalog-governance"><span><ShieldCheck size={14} /><b>Provenance required</b> source ID · source record ID · published/effective date · retrieved timestamp</span><span><RefreshCw size={14} /><b>Freshness explicit</b> cadence · last success · lag · revision status</span><span><Network size={14} /><b>Joins governed</b> exact · concordance · entity-resolved · unmatched</span><span><Info size={14} /><b>Denominators preserved</b> population and coverage shown with every rate</span></div>
               </section>}
-              {active === "Markets" && <MarketWorkspace records={intelligenceFeed?.economic.records ?? []} selectedVertical={selectedVertical} selectedSegment={selectedSegment} onOpenMarket={openMarket} />}
+              {active === "Markets" && <MarketWorkspace records={intelligenceFeed?.economic.records ?? []} selectedVertical={selectedVertical} selectedSegment={selectedSegment} onOpenMarket={openMarket} refreshToken={workspaceRefreshToken} />}
               {activeProductDomain && <section className="product-domain">
                 <nav className="product-domain-nav" aria-label="Product intelligence areas"><button className={selectedProductDomain === "Sustainability" ? "active" : ""} onClick={() => setSelectedProductDomain("Sustainability")}><Leaf size={15} /><b>Sustainability</b></button><button className={selectedProductDomain === "Contractor Management" ? "active" : ""} onClick={() => setSelectedProductDomain("Contractor Management")}><Network size={15} /><b>Contractor Management</b></button></nav>
                 <div className="product-domain-brief panel"><div><span className="panel-kicker">Product intelligence</span><h2>{selectedProductDomain}</h2><p>{activeProductDomain.summary}</p></div><span><small>Primary users</small><b>{activeProductDomain.buyers}</b></span><span><small>Workflow scope</small><b>{activeProductDomain.workflows.length} governed workflows</b></span><span><small>Decision signals</small><b>{activeProductDomain.decisionSignals.length} monitored lenses</b></span></div>

@@ -238,6 +238,10 @@ export function CompetitorWorkspace({ selectedCompetitorId, onSelectCompetitor }
     } catch { setFeedStatus("Publication refresh could not complete."); }
   };
 
+  const refreshCompetitorIntelligence = async () => {
+    await Promise.all([refreshOfficialSources(), refreshPublicationFeed()]);
+  };
+
   useEffect(() => {
     setSourceScan(null); setScanStatus("");
     if (activeTab !== "Messaging & change") return;
@@ -309,7 +313,7 @@ export function CompetitorWorkspace({ selectedCompetitorId, onSelectCompetitor }
     <div className="ci-profile-header panel">
       <div className="ci-company-mark"><img src={faviconFor(selectedCompetitor.officialUrl)} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} /><Building2 size={18} /></div>
       <div><span className="panel-kicker">{selectedCompetitor.archetype}</span><h2>{selectedCompetitor.name}</h2><p>{intelligence?.buyingMotion ?? selectedCompetitor.statedPositioning}</p></div>
-      <div className="ci-profile-actions">{activeTab !== "Overview" && <button className="ci-back-button" onClick={() => setActiveTab("Overview")}><ArrowRight size={12} /> Back to overview</button>}<button onClick={resetView}><RefreshCw size={12} /> Reset view</button><button onClick={() => setShowAllCompetitors(true)}>Switch competitor</button><button onClick={() => exportCompetitiveDigest(30)}><Download size={12} /> 30d digest</button><button onClick={() => exportCompetitiveDigest(60)}><Download size={12} /> 60d digest</button><button onClick={() => exportCompetitiveDigest(180)}><Download size={12} /> 6m digest</button><button onClick={() => setActiveTab("Intelligence inbox")}><UploadCloud size={12} /> Add intelligence</button><a href={selectedCompetitor.officialUrl} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Official site</a></div>
+      <div className="ci-profile-actions">{activeTab !== "Overview" && <button className="ci-back-button" onClick={() => setActiveTab("Overview")}><ArrowRight size={12} /> Back to overview</button>}<button onClick={refreshCompetitorIntelligence} disabled={scanStatus.startsWith("Refreshing") || feedStatus.startsWith("Refreshing")}><RefreshCw className={scanStatus.startsWith("Refreshing") || feedStatus.startsWith("Refreshing") ? "refresh-spin" : ""} size={12} /> Refresh intelligence</button><button onClick={resetView}><RefreshCw size={12} /> Reset view</button><button onClick={() => setShowAllCompetitors(true)}>Switch competitor</button><button onClick={() => exportCompetitiveDigest(30)}><Download size={12} /> 30d digest</button><button onClick={() => exportCompetitiveDigest(60)}><Download size={12} /> 60d digest</button><button onClick={() => exportCompetitiveDigest(180)}><Download size={12} /> 6m digest</button><button onClick={() => setActiveTab("Intelligence inbox")}><UploadCloud size={12} /> Add intelligence</button><a href={selectedCompetitor.officialUrl} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Official site</a></div>
     </div>
 
     <nav className="ci-tabs" aria-label="Competitor workspace sections">

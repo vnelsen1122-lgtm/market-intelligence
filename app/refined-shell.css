@@ -43,6 +43,13 @@ button:not(:disabled):active { transform: translateY(1px) scale(.992); }
 .source-status { gap: 11px; }
 .source-status button { padding: 5px 7px; border-radius: 6px; }
 .source-status button:hover { color: #244c3f; background: var(--soft-green); }
+.source-status .refresh-message { max-width: 205px; overflow: hidden; color: #7a807c; font-size: 6px; text-overflow: ellipsis; white-space: nowrap; }
+.source-status .global-refresh { min-width: 80px; display: flex; align-items: center; gap: 6px; border: 1px solid #d7dcd8; color: #25342e; background: #f7faf8; }
+.source-status .global-refresh span { display: flex; align-items: baseline; gap: 4px; }
+.source-status .global-refresh small { color: #858c87; font-size: 6px; font-weight: 650; }
+.source-status .global-refresh:disabled { cursor: wait; opacity: .72; }
+.refresh-spin { animation: refresh-spin .8s linear infinite; }
+@keyframes refresh-spin { to { transform: rotate(360deg); } }
 .export-button { height: 29px; border-radius: 7px; }
 .export-button:hover { background: #2b302d; box-shadow: 0 4px 12px rgba(20,24,22,.16); }
 
@@ -195,6 +202,7 @@ button:not(:disabled):active { transform: translateY(1px) scale(.992); }
   .nav-item { padding: 0 9px; }
   .nav-item svg { display: none; }
   .source-status .system-pill { display: none; }
+  .source-status .refresh-message { display: none; }
   .context-rail-summary { grid-template-columns: .8fr 1.2fr 1fr auto; }
   .context-rail-summary > span:nth-child(4) { display: none; }
   .market-tile-grid{grid-template-columns:repeat(3,1fr)}

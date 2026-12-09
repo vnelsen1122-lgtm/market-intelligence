@@ -50,13 +50,14 @@ function lifecycle(document: FederalRegisterDocument) {
   return { stage: type, milestone: document.effective_on ?? document.comments_close_on ?? "Lifecycle date not supplied" };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const retrievedAt = new Date().toISOString();
+  const forceRefresh = new URL(request.url).searchParams.get("refresh") === "1";
 
   try {
     const response = await fetch(FEDERAL_REGISTER_ENDPOINT, {
       headers: { Accept: "application/json" },
-      next: { revalidate: 3600 },
+      ...(forceRefresh ? { cache: "no-store" as const } : { next: { revalidate: 3600 } }),
     });
 
     if (!response.ok) throw new Error(`Federal Register responded with ${response.status}`);

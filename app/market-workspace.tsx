@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRight, BarChart3, Building2, Database, Factory, Globe2, Radar, RefreshCw, ShieldCheck } from "lucide-react";
 import { enforcementDataset } from "./enforcement-data";
 import { injuryDataset } from "./injury-data";
@@ -33,6 +33,7 @@ type Props = {
   selectedVertical: string;
   selectedSegment: string;
   onOpenMarket: (vertical: string, segmentId?: string) => void;
+  refreshToken?: number;
 };
 
 const formatNumber = (value: number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("en-US", { notation: value >= 1_000_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(value);
@@ -90,7 +91,7 @@ function enforcementFootprint(segment: MarketSegment) {
   };
 }
 
-export function MarketWorkspace({ records, selectedVertical, selectedSegment, onOpenMarket }: Props) {
+export function MarketWorkspace({ records, selectedVertical, selectedSegment, onOpenMarket, refreshToken = 0 }: Props) {
   const activeSegment = marketSegments.find((segment) => segment.id === selectedSegment)
     ?? marketSegments.find((segment) => selectedVertical !== "All markets" && segment.vertical === selectedVertical)
     ?? marketSegments[0];
@@ -98,15 +99,19 @@ export function MarketWorkspace({ records, selectedVertical, selectedSegment, on
   const [detailStatus, setDetailStatus] = useState<"loading" | "live" | "degraded">("loading");
   const [selectedState, setSelectedState] = useState("All states");
 
-  useEffect(() => {
+  const loadDetail = useCallback((forceRefresh = false) => {
     let active = true;
     setDetailStatus("loading");
-    fetch(`/api/markets?segment=${encodeURIComponent(activeSegment.id)}`)
+    fetch(`/api/markets?segment=${encodeURIComponent(activeSegment.id)}${forceRefresh ? "&refresh=1" : ""}`, { cache: forceRefresh ? "no-store" : "default" })
       .then((response) => response.ok ? response.json() : Promise.reject(new Error("Market detail unavailable")))
       .then((payload: MarketDetail) => { if (active) { setDetail(payload); setDetailStatus("live"); setSelectedState("All states"); } })
       .catch(() => { if (active) setDetailStatus("degraded"); });
     return () => { active = false; };
   }, [activeSegment.id]);
+
+  useEffect(() => {
+    return loadDetail(refreshToken > 0);
+  }, [loadDetail, refreshToken]);
 
   const activeRecord = records.find((record) => record.segmentId === activeSegment.id);
   const activeInjuries = useMemo(() => injuryFootprint(activeSegment), [activeSegment]);
@@ -124,7 +129,7 @@ export function MarketWorkspace({ records, selectedVertical, selectedSegment, on
   return <section className="market-atlas">
     <div className="market-atlas-bar panel">
       <div><span className="market-atlas-icon"><Globe2 size={18} /></span><span><b>U.S. Market Atlas</b><small>NAICS-linked economic, workforce, injury and enforcement intelligence</small></span></div>
-      <div><mark className={detailStatus}>{detailStatus}</mark><button onClick={() => onOpenMarket(activeSegment.vertical, activeSegment.id)}><RefreshCw size={12} /> Refresh view</button></div>
+      <div><mark className={detailStatus}>{detailStatus}</mark><button onClick={() => loadDetail(true)} disabled={detailStatus === "loading"}><RefreshCw className={detailStatus === "loading" ? "refresh-spin" : ""} size={12} /> Refresh data</button></div>
     </div>
 
     <div className="market-tile-grid">

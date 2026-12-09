@@ -83,11 +83,11 @@ function numeric(value: string | undefined) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-async function fetchQcew(segment: typeof qcewSegments[number]): Promise<EconomicIndicator> {
+async function fetchQcew(segment: typeof qcewSegments[number], forceRefresh = false): Promise<EconomicIndicator> {
   const year = 2025;
   const quarter = 1;
   const url = `https://data.bls.gov/cew/data/api/${year}/${quarter}/industry/${segment.fileCode}.csv`;
-  const response = await fetch(url, { next: { revalidate } });
+  const response = await fetch(url, forceRefresh ? { cache: "no-store" } : { next: { revalidate } });
   if (!response.ok) throw new Error(`QCEW ${response.status}`);
   const rows = (await response.text()).split(/\r?\n/).filter(Boolean);
   const headers = parseCsvRow(rows[0]).map((header) => header.replace(/^"|"$/g, ""));
@@ -131,10 +131,10 @@ function classifyVerticals(text: string) {
   return matches.length ? matches : ["Applicability review required"];
 }
 
-async function fetchRegulatorySignals() {
+async function fetchRegulatorySignals(forceRefresh = false) {
   const after = "2025-08-19";
   const url = `https://www.federalregister.gov/api/v1/documents.json?per_page=40&order=newest&conditions%5Bpublication_date%5D%5Bgte%5D=${after}&conditions%5Bagencies%5D%5B%5D=occupational-safety-and-health-administration&conditions%5Bagencies%5D%5B%5D=environmental-protection-agency&conditions%5Bagencies%5D%5B%5D=mine-safety-and-health-administration`;
-  const response = await fetch(url, { next: { revalidate } });
+  const response = await fetch(url, forceRefresh ? { cache: "no-store" } : { next: { revalidate } });
   if (!response.ok) throw new Error(`Federal Register ${response.status}`);
   const payload = await response.json();
   return (payload.results ?? []).map((record: { document_number: string; title: string; abstract?: string; publication_date: string; html_url: string; type: string; agencies?: Array<{ name: string }> }) => ({
@@ -151,11 +151,12 @@ async function fetchRegulatorySignals() {
   }));
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const retrievedAt = new Date().toISOString();
+  const forceRefresh = new URL(request.url).searchParams.get("refresh") === "1";
   const [economicResults, regulatoryResult] = await Promise.all([
-    Promise.allSettled(qcewSegments.map(fetchQcew)),
-    fetchRegulatorySignals().then((records) => ({ status: "live" as const, records })).catch(() => ({ status: "degraded" as const, records: [] })),
+    Promise.allSettled(qcewSegments.map((segment) => fetchQcew(segment, forceRefresh))),
+    fetchRegulatorySignals(forceRefresh).then((records) => ({ status: "live" as const, records })).catch(() => ({ status: "degraded" as const, records: [] })),
   ]);
   const economic = economicResults.map((result, index) => result.status === "fulfilled" ? result.value : ({
     id: qcewSegments[index].id,

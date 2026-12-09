@@ -24,11 +24,11 @@ function numeric(value: string | undefined) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-async function fetchQcewDetail(fileCode: string) {
+async function fetchQcewDetail(fileCode: string, forceRefresh = false) {
   const year = 2025;
   const quarter = 1;
   const url = `https://data.bls.gov/cew/data/api/${year}/${quarter}/industry/${fileCode}.csv`;
-  const response = await fetch(url, { next: { revalidate } });
+  const response = await fetch(url, forceRefresh ? { cache: "no-store" } : { next: { revalidate } });
   if (!response.ok) throw new Error(`QCEW ${response.status}`);
   const rows = (await response.text()).split(/\r?\n/).filter(Boolean);
   const headers = parseCsvRow(rows[0]).map((header) => header.replace(/^"|"$/g, ""));
@@ -51,10 +51,10 @@ async function fetchQcewDetail(fileCode: string) {
   return { sourceUrl: url, period: `${year} Q${quarter}`, states };
 }
 
-async function fetchBusinessSizes(naics: string) {
+async function fetchBusinessSizes(naics: string, forceRefresh = false) {
   if (!/^\d{2,6}$/.test(naics)) return { status: "unavailable" as const, rows: [] };
   const url = `https://api.census.gov/data/2023/cbp?get=NAME,EMP,ESTAB,EMPSZES,EMPSZES_LABEL&for=us:*&NAICS2017=${naics}&LFO=001`;
-  const response = await fetch(url, { next: { revalidate } });
+  const response = await fetch(url, forceRefresh ? { cache: "no-store" } : { next: { revalidate } });
   if (!response.ok) throw new Error(`CBP ${response.status}`);
   const payload = await response.json() as string[][];
   const [headers, ...values] = payload;
@@ -67,10 +67,11 @@ async function fetchBusinessSizes(naics: string) {
 
 export async function GET(request: NextRequest) {
   const segmentId = request.nextUrl.searchParams.get("segment") ?? qcewSegments[0].segmentId;
+  const forceRefresh = request.nextUrl.searchParams.get("refresh") === "1";
   const segment = qcewSegments.find((item) => item.segmentId === segmentId) ?? qcewSegments[0];
   const [geography, sizes] = await Promise.all([
-    fetchQcewDetail(segment.fileCode).catch(() => ({ sourceUrl: "https://www.bls.gov/cew/", period: "Unavailable", states: [] })),
-    fetchBusinessSizes(segment.naics).catch(() => ({ status: "unavailable" as const, rows: [] })),
+    fetchQcewDetail(segment.fileCode, forceRefresh).catch(() => ({ sourceUrl: "https://www.bls.gov/cew/", period: "Unavailable", states: [] })),
+    fetchBusinessSizes(segment.naics, forceRefresh).catch(() => ({ status: "unavailable" as const, rows: [] })),
   ]);
   return NextResponse.json({
     retrievedAt: new Date().toISOString(),
