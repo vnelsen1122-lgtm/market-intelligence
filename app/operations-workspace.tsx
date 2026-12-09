@@ -67,6 +67,7 @@ export function OperationsWorkspace() {
   }) ?? [], [domain, group, query, snapshot]);
   const healthy = snapshot?.sources.filter((source) => runMap.get(source.id)?.status === "healthy").length ?? 0;
   const attention = snapshot?.sources.filter((source) => ["blocked", "degraded"].includes(runMap.get(source.id)?.status ?? "")).length ?? 0;
+  const unchecked = Math.max(0, (snapshot?.sources.length ?? 0) - healthy - attention);
 
   const refresh = async (scope: "priority" | "all") => {
     setRefreshing(scope);
@@ -78,7 +79,9 @@ export function OperationsWorkspace() {
       const next = new Map(runs.map((run) => [run.sourceId, run]));
       payload.runs.forEach((run) => next.set(run.sourceId, run));
       setRuns([...next.values()]);
-      setMessage(`${payload.runs.length} sources checked at ${new Date(payload.refreshedAt ?? Date.now()).toLocaleTimeString()}.`);
+      const available = payload.runs.filter((run) => run.status === "healthy").length;
+      const review = payload.runs.length - available;
+      setMessage(`${payload.runs.length} checked · ${available} available${review ? ` · ${review} need review` : ""} · ${new Date(payload.refreshedAt ?? Date.now()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Refresh failed.");
     } finally {
@@ -98,20 +101,20 @@ export function OperationsWorkspace() {
 
   return <section className="ops-console panel">
     <header className="ops-console-head">
-      <div><span className="panel-kicker">Source operations</span><h2>Refresh, freshness, and output control</h2></div>
+      <div><span className="panel-kicker">Sources</span><h2>Status and refresh history</h2></div>
       <div className="ops-actions">
-        <button onClick={() => refresh("priority")} disabled={Boolean(refreshing)}><RefreshCw size={13} /> {refreshing === "priority" ? "Refreshing…" : "Refresh priority"}</button>
-        <button onClick={() => refresh("all")} disabled={Boolean(refreshing)}><TimerReset size={13} /> {refreshing === "all" ? "Refreshing all…" : "Refresh all"}</button>
+        <button onClick={() => refresh("priority")} disabled={Boolean(refreshing)}><RefreshCw size={13} /> {refreshing === "priority" ? "Checking…" : "Check priority"}</button>
+        <button onClick={() => refresh("all")} disabled={Boolean(refreshing)}><TimerReset size={13} /> {refreshing === "all" ? "Checking all…" : "Check all"}</button>
       </div>
     </header>
     <div className="ops-kpis">
-      <span><b>{snapshot?.sources.length ?? "—"}</b><small>registered surfaces</small></span>
-      <span><b>{healthy}</b><small>healthy now</small></span>
-      <span><b>{attention}</b><small>need attention</small></span>
-      <span className={snapshot?.persistence === "database" ? "connected" : "warning"}><b>{snapshot?.persistence === "database" ? "Connected" : "Not connected"}</b><small>durable run history</small></span>
+      <span><b>{snapshot?.sources.length ?? "—"}</b><small>sources</small></span>
+      <span><b>{healthy}</b><small>available</small></span>
+      <span><b>{attention}</b><small>need review · {unchecked} unchecked</small></span>
+      <span className={snapshot?.persistence === "database" ? "connected" : "warning"}><b>{snapshot?.persistence === "database" ? "Saved" : "Session only"}</b><small>refresh history</small></span>
     </div>
     <div className="ops-export-bar">
-      <span><ShieldCheck size={14} /><b>Executive outputs</b><small>Source-linked Markdown and CSV</small></span>
+      <span><ShieldCheck size={14} /><b>Exports</b><small>Each file includes its source links</small></span>
       <button disabled={!snapshot} onClick={() => snapshot && download("ehs-executive-movement-30-day.md", buildExecutiveBrief(30, { ...snapshot, runs }))}><Download size={13} /> 30-day brief</button>
       <button disabled={!snapshot} onClick={() => snapshot && download("ehs-executive-movement-60-day.md", buildExecutiveBrief(60, { ...snapshot, runs }))}><Download size={13} /> 60-day brief</button>
       <button disabled={!snapshot} onClick={() => snapshot && download("ehs-executive-movement-six-month.md", buildExecutiveBrief(180, { ...snapshot, runs }))}><Download size={13} /> Six-month brief</button>
@@ -121,11 +124,11 @@ export function OperationsWorkspace() {
       <label><Search size={13} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search sources" /></label>
       <select value={domain} onChange={(event) => setDomain(event.target.value)}><option>All domains</option>{domains.map((item) => <option key={item}>{item}</option>)}</select>
       <select value={group} onChange={(event) => setGroup(event.target.value)}><option>All source groups</option>{groups.map((item) => <option key={item}>{item}</option>)}</select>
-      <small>{message || "Run history remains visible after refresh when database storage is connected."}</small>
+      <small>{message || "Check sources to update availability and response details."}</small>
     </div>
     <div className="ops-source-table">
-      <div className="ops-source-row head"><span>Source</span><span>Domain</span><span>Cadence</span><span>Health</span><span>Checked</span></div>
-      {visible.map((source) => { const run = runMap.get(source.id); return <div className="ops-source-row" key={source.id}><span><b>{source.name}</b><small>{source.owner} · {source.sourceGroup}</small></span><span>{source.domain}</span><span>{source.cadence}</span><span><mark className={run?.status ?? "not-run"}>{run?.status ?? "not run"}</mark>{run?.httpStatus ? <small>HTTP {run.httpStatus}</small> : null}</span><span>{ageLabel(run?.checkedAt ?? null)}</span></div>; })}
+      <div className="ops-source-row head"><span>Source</span><span>Domain</span><span>Cadence</span><span>Status</span><span>Checked</span><span>Result</span></div>
+      {visible.map((source) => { const run = runMap.get(source.id); return <div className="ops-source-row" key={source.id}><span><b>{source.name}</b><small>{source.owner} · {source.sourceGroup}</small></span><span>{source.domain}</span><span>{source.cadence}</span><span><mark className={run?.status ?? "not-run"}>{run?.status === "healthy" ? "available" : run?.status === "degraded" ? "review" : run?.status === "blocked" ? "blocked" : "not checked"}</mark>{run?.httpStatus ? <small>HTTP {run.httpStatus}</small> : null}</span><span title={run?.checkedAt ?? "Never checked"}>{ageLabel(run?.checkedAt ?? null)}</span><span><small>{run?.detail ?? source.caveat}</small>{run?.durationMs != null && <small>{run.durationMs} ms</small>}</span></div>; })}
     </div>
   </section>;
 }

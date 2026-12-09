@@ -72,6 +72,7 @@ export async function POST(request: Request) {
   return NextResponse.json({
     refreshedAt: new Date().toISOString(),
     persistence: persistenceConfigured() ? "database" : "not-configured",
+    sources: selected.map(({ id, name, domain }) => ({ id, name, domain })),
     runs,
   });
 }

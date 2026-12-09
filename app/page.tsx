@@ -146,6 +146,12 @@ type IntelligenceFeed = {
   };
 };
 
+type RefreshDetail = {
+  name: string;
+  status: "healthy" | "degraded" | "blocked";
+  note: string;
+};
+
 function regulationIntelligenceRecords(payload: FeedResponse): IntelligenceRecord[] {
   return payload.records.map((item) => ({
     id: `fr-${item.documentNumber}`,
@@ -438,6 +444,8 @@ export default function Home() {
   const [refreshMessage, setRefreshMessage] = useState("Ready to refresh current sources");
   const [lastRefreshAt, setLastRefreshAt] = useState<string | null>(null);
   const [workspaceRefreshToken, setWorkspaceRefreshToken] = useState(0);
+  const [refreshDetails, setRefreshDetails] = useState<RefreshDetail[]>([]);
+  const [refreshDetailsOpen, setRefreshDetailsOpen] = useState(false);
 
   useEffect(() => {
     const restoreViewFromUrl = () => {
@@ -601,23 +609,38 @@ export default function Home() {
   const refreshActiveWorkspace = async () => {
     if (refreshing) return;
     setRefreshing(true);
-    setRefreshMessage(`Refreshing ${active.toLowerCase()} sources…`);
+    setRefreshMessage(`Checking ${active.toLowerCase()} sources…`);
+    setRefreshDetails([]);
+    setRefreshDetailsOpen(false);
+    const details: RefreshDetail[] = [];
     try {
       if (active === "Regulations" || active === "Data Catalog") {
         const response = await fetch("/api/regulations?refresh=1", { cache: "no-store" });
         if (!response.ok) throw new Error("Regulation refresh failed");
         const payload = await response.json() as FeedResponse;
         setFeedStatus(payload.status);
-        setRegulatoryDocuments(payload.records);
-        setLiveRecords(regulationIntelligenceRecords(payload));
+        if (payload.status === "live" && payload.records.length) {
+          setRegulatoryDocuments(payload.records);
+          setLiveRecords(regulationIntelligenceRecords(payload));
+          details.push({ name: "Federal Register", status: "healthy", note: `${payload.records.length} current documents loaded` });
+        } else {
+          details.push({ name: "Federal Register", status: "degraded", note: "Live response was unavailable; the last good records remain visible" });
+        }
       }
 
       if (active === "Markets" || active === "Data Catalog") {
         const response = await fetch("/api/intelligence?refresh=1", { cache: "no-store" });
         if (!response.ok) throw new Error("Market refresh failed");
         const payload = await response.json() as IntelligenceFeed;
-        setIntelligenceFeed(payload);
+        setIntelligenceFeed((current) => current ? {
+          ...payload,
+          economic: payload.economic.status === "live" ? payload.economic : current.economic,
+          regulatory: payload.regulatory.status === "live" ? payload.regulatory : current.regulatory,
+        } : payload);
         setDataFeedStatus(payload.economic.status === "live" || payload.regulatory.status === "live" ? "live" : "degraded");
+        const liveMarkets = payload.economic.records.filter((record) => record.status === "live").length;
+        details.push({ name: "BLS market data", status: liveMarkets ? "healthy" : "degraded", note: liveMarkets ? `${liveMarkets} of ${payload.economic.records.length} market slices loaded` : "No live market slices returned; the last good snapshot remains visible" });
+        details.push({ name: "Regulatory market tags", status: payload.regulatory.status === "live" ? "healthy" : "degraded", note: payload.regulatory.status === "live" ? `${payload.regulatory.records.length} documents classified` : "Current classification feed was unavailable" });
         if (active === "Markets") setWorkspaceRefreshToken((value) => value + 1);
       }
 
@@ -627,11 +650,18 @@ export default function Home() {
           fetch("/api/competitors/feed", { cache: "no-store" }),
         ]);
         if (!scanResponse.ok || !feedResponse.ok) throw new Error("Competitor refresh incomplete");
+        const scan = await scanResponse.json() as { pages?: Array<{ title?: string; url: string; error?: string }> };
+        const feed = await feedResponse.json() as { sources?: Array<{ name: string; status: string; articles?: unknown[] }> };
+        (scan.pages ?? []).forEach((page) => details.push({ name: page.title || new URL(page.url).hostname, status: page.error ? "degraded" : "healthy", note: page.error || "Official page checked" }));
+        (feed.sources ?? []).forEach((source) => details.push({ name: source.name, status: source.status === "live" ? "healthy" : "degraded", note: source.status === "live" ? `${source.articles?.length ?? 0} relevant items found` : "Publication feed unavailable" }));
       }
 
       if (active === "Corporate Activity") {
         const response = await fetch("/api/executive-movement?days=60", { cache: "no-store" });
         if (!response.ok) throw new Error("Corporate refresh failed");
+        const payload = await response.json() as { coverage?: { latestRetainedEvent?: string | null; windowEventCount?: number; monitoredEventCount?: number } };
+        details.push({ name: "Corporate movement", status: "healthy", note: `${payload.coverage?.windowEventCount ?? 0} events in 60 days · ${payload.coverage?.monitoredEventCount ?? 0} retained total` });
+        details.push({ name: "Evidence boundary", status: "blocked", note: `Latest retained event: ${payload.coverage?.latestRetainedEvent ?? "none"}; this reload does not search the open web` });
       }
 
       if (!["Regulations", "Markets", "Competitors", "Corporate Activity", "Data Catalog"].includes(active)) {
@@ -642,15 +672,23 @@ export default function Home() {
           body: JSON.stringify({ scope: domain ? "all" : "priority", domain }),
         });
         if (!response.ok) throw new Error("Source check failed");
+        const payload = await response.json() as { runs?: Array<{ sourceId: string; status: "healthy" | "degraded" | "blocked"; detail: string }>; sources?: Array<{ id: string; name: string }> };
+        const sourceNames = new Map((payload.sources ?? []).map((source) => [source.id, source.name]));
+        (payload.runs ?? []).forEach((run) => details.push({ name: sourceNames.get(run.sourceId) ?? run.sourceId, status: run.status, note: run.detail }));
       }
 
       const completedAt = new Date();
       setLastRefreshAt(completedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
-      setRefreshMessage(active === "Injuries" || active === "Enforcement"
-        ? "Source availability checked; retained records were not re-imported"
-        : `${active} sources refreshed`);
+      setRefreshDetails(details);
+      setRefreshDetailsOpen(details.some((detail) => detail.status !== "healthy"));
+      const healthyCount = details.filter((detail) => detail.status === "healthy").length;
+      const attentionCount = details.length - healthyCount;
+      setRefreshMessage(`${healthyCount} available${attentionCount ? ` · ${attentionCount} need review` : ""}`);
     } catch {
-      setRefreshMessage("Refresh incomplete; the last successful snapshot remains visible");
+      const failure = { name: active, status: "degraded" as const, note: "Refresh did not complete; the last good snapshot remains visible" };
+      setRefreshDetails([failure]);
+      setRefreshDetailsOpen(true);
+      setRefreshMessage("Refresh incomplete · last good data kept");
     } finally {
       setRefreshing(false);
     }
@@ -682,9 +720,11 @@ export default function Home() {
           <div className="topbar">
             {isDataSection ? <nav className="section-nav" aria-label="Data areas">{dataNavigation.map((item) => <button className={active === item.label ? "active" : ""} onClick={() => selectNavigation(item.label)} key={item.label}>{item.shortLabel}</button>)}</nav> : <div className="active-path"><span>Active</span><b>{active}</b></div>}
             {supportsHeaderSearch && <div className="search-wrap"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchPlaceholder} /></div>}
-            <div className="source-status"><span className="refresh-message" aria-live="polite" title={refreshMessage}>{refreshMessage}</span><button className="global-refresh" onClick={refreshActiveWorkspace} disabled={refreshing} title={`Rerun source checks for ${active}`}><RefreshCw className={refreshing ? "refresh-spin" : ""} size={12} /><span>{refreshing ? "Refreshing" : "Refresh"}{lastRefreshAt && <small>{lastRefreshAt}</small>}</span></button><span className={`system-pill ${feedStatus}`}><i /> Rules {feedStatus}</span><span className={`system-pill ${dataFeedStatus}`}><i /> Markets {dataFeedStatus}</span><button onClick={() => selectNavigation("Sources")}>Sources <ArrowUpRight size={12} /></button></div>{supportsHeaderExport && <button className="export-button" onClick={exportRecord}><Download size={14} /> Export</button>}
+            <div className="source-status"><span className="refresh-message" aria-live="polite" title={refreshMessage}>{refreshMessage}</span>{refreshDetails.length > 0 && <button className="refresh-detail-toggle" onClick={() => setRefreshDetailsOpen((open) => !open)}>{refreshDetailsOpen ? "Hide details" : "View details"}</button>}<button className="global-refresh" onClick={refreshActiveWorkspace} disabled={refreshing} title={`Check current sources for ${active}`}><RefreshCw className={refreshing ? "refresh-spin" : ""} size={12} /><span>{refreshing ? "Checking" : "Refresh"}{lastRefreshAt && <small>{lastRefreshAt}</small>}</span></button><span className={`system-pill ${feedStatus}`}><i /> Rules {feedStatus}</span><span className={`system-pill ${dataFeedStatus}`}><i /> Markets {dataFeedStatus}</span><button onClick={() => selectNavigation("Sources")}>Sources <ArrowUpRight size={12} /></button></div>{supportsHeaderExport && <button className="export-button" onClick={exportRecord}><Download size={14} /> Export</button>}
           </div>
         </header>
+
+        {refreshDetailsOpen && <section className="refresh-audit-panel" aria-label="Refresh details"><header><span><b>{active} refresh</b><small>{lastRefreshAt ? `Last checked ${lastRefreshAt}` : "Current check"}</small></span><button onClick={() => setRefreshDetailsOpen(false)}>Close</button></header><div>{refreshDetails.map((detail, index) => <article key={`${detail.name}-${index}`}><i className={detail.status} /><span><b>{detail.name}</b><small>{detail.note}</small></span><mark className={detail.status}>{detail.status === "healthy" ? "Available" : detail.status === "blocked" ? "Boundary" : "Review"}</mark></article>)}</div><footer>Failed checks keep the last successful data on screen.</footer></section>}
 
         <div className={`content intelligence-content${active === "Competitors" ? " competitor-content" : active === "Injuries" ? " injury-content" : ""}`}>
           {!["Competitors", "Injuries", "Corporate Activity"].includes(active) && <section className="workspace-heading">
@@ -696,37 +736,37 @@ export default function Home() {
             <section className="data-operations">
               <OperationsWorkspace />
               <div className="operations-hero panel">
-                <div><span className="panel-kicker">Ingestion control plane</span><h2>Data-rich, evidence-safe by design</h2><p>Live APIs, CSV slices, bulk archives, controlled files, and monitored websites enter through different pipelines—but publish through one provenance contract.</p></div>
+                <div><span className="panel-kicker">Data intake</span><h2>How data enters the system</h2><p>APIs, files, and monitored websites use separate import paths. Every published record keeps its source and retrieval date.</p></div>
                 <div className="operations-metrics"><span><b>{sourceRegistry.length}</b> sources mapped</span><span><b>{sourceRegistry.filter((source) => source.status === "Live" || source.status === "Ready").length}</b> connector-ready</span><span><b>5</b> evidence classes</span></div>
               </div>
 
               <div className="operation-grid">
                 <div className="import-zone panel">
-                  <div className="operation-heading"><span><i><UploadCloud size={18} /></i><span><b>All Injuries import lane</b><small>Designed for the 100,000+ row source file</small></span></span><mark>Quarantine first</mark></div>
+                  <div className="operation-heading"><span><i><UploadCloud size={18} /></i><span><b>Injury file import</b><small>Supports the 100,000+ row source file</small></span></span><mark>Review required</mark></div>
                   <label className="drop-zone"><input type="file" accept=".csv,.tsv,.zip" onChange={(event) => inspectImport(event.target.files?.[0])} /><UploadCloud size={25} /><b>Select CSV, TSV, or ZIP</b><span>Files are inspected locally in this preview and are not transmitted or published.</span></label>
                   {importCandidate ? <div className="import-inspection"><div><span>Candidate</span><b>{importCandidate.name}</b></div><div><span>Size</span><b>{(importCandidate.size / 1024 / 1024).toFixed(1)} MB</b></div><div><span>Detected columns</span><b>{importCandidate.header.length}</b></div><p>{importCandidate.header.slice(0, 8).join(" · ") || "Header inspection unavailable for compressed files"}</p></div> : <div className="import-empty">Awaiting an approved injury dataset. No private file has been imported.</div>}
                   <div className="pipeline-steps"><span className="ready"><b>1</b> Inspect</span><i /><span><b>2</b> Quarantine</span><i /><span><b>3</b> Normalize</span><i /><span><b>4</b> Deduplicate</span><i /><span><b>5</b> Publish</span></div>
                 </div>
 
                 <div className="live-pipeline panel">
-                  <div className="operation-heading"><span><i><BarChart3 size={18} /></i><span><b>Economic activity feed</b><small>BLS QCEW · national private ownership</small></span></span><mark className={dataFeedStatus}>{dataFeedStatus}</mark></div>
+                  <div className="operation-heading"><span><i><BarChart3 size={18} /></i><span><b>Market data</b><small>BLS QCEW · U.S. private sector</small></span></span><mark className={dataFeedStatus}>{dataFeedStatus}</mark></div>
                   <div className="economic-list">{intelligenceFeed?.economic.records.map((record) => <article key={record.id}><div><b>{record.label}</b><small>NAICS {record.naics} · {record.period}</small></div><strong className={(record.employmentGrowth ?? 0) >= 0 ? "positive" : "negative"}>{record.employmentGrowth === null ? "Pending" : `${record.employmentGrowth > 0 ? "+" : ""}${record.employmentGrowth.toFixed(1)}%`}</strong><span>employment YoY</span><footer>{record.employment === null ? "Source unavailable" : `${record.employment.toLocaleString()} jobs · ${record.establishments?.toLocaleString()} establishments`}</footer></article>) ?? <div className="loading-state">Checking official QCEW slices…</div>}</div>
                   <div className="pipeline-note"><ShieldCheck size={15} /><span>Economic signals are contextual evidence—not proof that commercial outcomes were caused by market growth.</span></div>
                 </div>
               </div>
 
               <div className="regulatory-stream panel">
-                <div className="operation-heading"><span><i><BookOpenCheck size={18} /></i><span><b>Regulatory applicability stream</b><small>OSHA, EPA, and MSHA documents from the last year</small></span></span><mark className={intelligenceFeed?.regulatory.status ?? "loading"}>{intelligenceFeed?.regulatory.status ?? "loading"}</mark></div>
+                <div className="operation-heading"><span><i><BookOpenCheck size={18} /></i><span><b>Regulatory updates</b><small>OSHA, EPA, and MSHA documents from the last year</small></span></span><mark className={intelligenceFeed?.regulatory.status ?? "loading"}>{intelligenceFeed?.regulatory.status ?? "loading"}</mark></div>
                 <div className="regulatory-grid">{intelligenceFeed?.regulatory.records.slice(0, 8).map((record) => <a href={record.url} target="_blank" rel="noreferrer" key={record.id}><span><b>{record.title}</b><small>{record.agencies.join(" · ")} · {record.published}</small></span><div>{record.verticals.map((vertical) => <mark key={vertical}>{vertical}</mark>)}</div><footer>{record.applicabilityStatus}<ArrowUpRight size={13} /></footer></a>) ?? <div className="loading-state">Checking the official Federal Register feed…</div>}</div>
               </div>
 
               <div className="source-control panel">
-                <div className="catalog-intro"><div><span className="panel-kicker">Source architecture</span><h2>Registered ingestion sources</h2></div><p>Every connector declares its owner, transport, history, join keys, update cadence, and caveat before data can enter an intelligence output.</p></div>
+                <div className="catalog-intro"><div><span className="panel-kicker">Sources</span><h2>Source definitions</h2></div><p>Each source lists its owner, import method, history, update schedule, join keys, and limits.</p></div>
                 <div className="source-control-head source-control-row"><span>Source</span><span>Domain</span><span>Transport</span><span>History / cadence</span><span>Join keys</span><span>Status</span></div>
                 {sourceRegistry.map((source) => <div className="source-control-row" key={source.id}><span><b>{source.name}</b><small>{source.owner} · {source.authority}</small></span><span>{source.domain}</span><span>{source.transport}</span><span>{source.history}<small>{source.cadence}</small></span><span>{source.joinKeys.slice(0, 3).join(" · ")}</span><mark className={source.status.toLowerCase().replaceAll(" ", "-")}>{source.status}</mark></div>)}
               </div>
 
-              <div className="schema-contract panel"><div><span className="panel-kicker">Normalized event contract</span><h2>Required before any record can publish</h2><p>Raw source fields remain intact; normalized dimensions are additive and versioned.</p></div><div>{importContract.map((field) => <span key={field.field}><code>{field.field}</code><mark className={field.required ? "required" : "optional"}>{field.required ? "Required" : "When available"}</mark><small>{field.purpose}</small></span>)}</div></div>
+              <div className="schema-contract panel"><div><span className="panel-kicker">Required fields</span><h2>Publication checklist</h2><p>Original source fields stay intact. Standard fields are added for filtering and comparison.</p></div><div>{importContract.map((field) => <span key={field.field}><code>{field.field}</code><mark className={field.required ? "required" : "optional"}>{field.required ? "Required" : "When available"}</mark><small>{field.purpose}</small></span>)}</div></div>
             </section>
           ) : active === "Injuries" ? (
             <InjuryWorkspace />
