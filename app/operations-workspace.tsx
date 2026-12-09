@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, RefreshCw, Search, ShieldCheck, TimerReset } from "lucide-react";
+import { Download, ExternalLink, RefreshCw, Search, ShieldCheck, TimerReset } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   executiveMovementsForWindow, executiveWindowLabel, executiveWindowPurpose,
@@ -46,7 +46,9 @@ export function OperationsWorkspace() {
   const [query, setQuery] = useState("");
   const [domain, setDomain] = useState("All domains");
   const [group, setGroup] = useState("All source groups");
+  const [status, setStatus] = useState("All statuses");
   const [refreshing, setRefreshing] = useState<"" | "priority" | "all">("");
+  const [refreshingSource, setRefreshingSource] = useState("");
   const [message, setMessage] = useState("");
 
   useEffect(() => {
@@ -61,10 +63,12 @@ export function OperationsWorkspace() {
   const groups = useMemo(() => snapshot ? [...new Set(snapshot.sources.map((source) => source.sourceGroup))].sort() : [], [snapshot]);
   const visible = useMemo(() => snapshot?.sources.filter((source) => {
     const text = query.trim().toLowerCase();
+    const runStatus = runMap.get(source.id)?.status ?? "not-run";
     return (domain === "All domains" || source.domain === domain)
       && (group === "All source groups" || source.sourceGroup === group)
+      && (status === "All statuses" || runStatus === status)
       && (!text || [source.name, source.owner, source.coverage, source.domain].join(" ").toLowerCase().includes(text));
-  }) ?? [], [domain, group, query, snapshot]);
+  }) ?? [], [domain, group, query, runMap, snapshot, status]);
   const healthy = snapshot?.sources.filter((source) => runMap.get(source.id)?.status === "healthy").length ?? 0;
   const attention = snapshot?.sources.filter((source) => ["blocked", "degraded"].includes(runMap.get(source.id)?.status ?? "")).length ?? 0;
   const unchecked = Math.max(0, (snapshot?.sources.length ?? 0) - healthy - attention);
@@ -86,6 +90,24 @@ export function OperationsWorkspace() {
       setMessage(error instanceof Error ? error.message : "Refresh failed.");
     } finally {
       setRefreshing("");
+    }
+  };
+
+  const refreshOne = async (sourceId: string, sourceName: string) => {
+    setRefreshingSource(sourceId);
+    setMessage(`Checking ${sourceName}…`);
+    try {
+      const response = await fetch("/api/operations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sourceId }) });
+      const payload = await response.json() as { runs?: SourceRun[]; refreshedAt?: string; error?: string };
+      if (!response.ok || !payload.runs?.[0]) throw new Error(payload.error ?? "Source check failed.");
+      const run = payload.runs[0];
+      setRuns((current) => [...new Map([...current, run].map((item) => [item.sourceId, item])).values()]);
+      const label = run.status === "healthy" ? "available" : run.status === "blocked" ? "blocked" : "needs review";
+      setMessage(`${sourceName}: ${label} · ${new Date(payload.refreshedAt ?? Date.now()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Source check failed.");
+    } finally {
+      setRefreshingSource("");
     }
   };
 
@@ -124,11 +146,12 @@ export function OperationsWorkspace() {
       <label><Search size={13} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search sources" /></label>
       <select value={domain} onChange={(event) => setDomain(event.target.value)}><option>All domains</option>{domains.map((item) => <option key={item}>{item}</option>)}</select>
       <select value={group} onChange={(event) => setGroup(event.target.value)}><option>All source groups</option>{groups.map((item) => <option key={item}>{item}</option>)}</select>
+      <select value={status} onChange={(event) => setStatus(event.target.value)}><option>All statuses</option><option value="healthy">Available</option><option value="degraded">Needs review</option><option value="blocked">Blocked</option><option value="not-run">Not checked</option></select>
       <small>{message || "Check sources to update availability and response details."}</small>
     </div>
     <div className="ops-source-table">
       <div className="ops-source-row head"><span>Source</span><span>Domain</span><span>Cadence</span><span>Status</span><span>Checked</span><span>Result</span></div>
-      {visible.map((source) => { const run = runMap.get(source.id); return <div className="ops-source-row" key={source.id}><span><b>{source.name}</b><small>{source.owner} · {source.sourceGroup}</small></span><span>{source.domain}</span><span>{source.cadence}</span><span><mark className={run?.status ?? "not-run"}>{run?.status === "healthy" ? "available" : run?.status === "degraded" ? "review" : run?.status === "blocked" ? "blocked" : "not checked"}</mark>{run?.httpStatus ? <small>HTTP {run.httpStatus}</small> : null}</span><span title={run?.checkedAt ?? "Never checked"}>{ageLabel(run?.checkedAt ?? null)}</span><span><small>{run?.detail ?? source.caveat}</small>{run?.durationMs != null && <small>{run.durationMs} ms</small>}</span></div>; })}
+      {visible.map((source) => { const run = runMap.get(source.id); return <div className="ops-source-row" key={source.id}><span><b>{source.name}</b><small>{source.owner} · {source.sourceGroup}</small></span><span>{source.domain}</span><span>{source.cadence}</span><span><mark className={run?.status ?? "not-run"}>{run?.status === "healthy" ? "available" : run?.status === "degraded" ? "review" : run?.status === "blocked" ? "blocked" : "not checked"}</mark>{run?.httpStatus ? <small>HTTP {run.httpStatus}</small> : null}</span><span title={run?.checkedAt ?? "Never checked"}>{ageLabel(run?.checkedAt ?? null)}</span><span className="ops-result"><small title={run?.detail ?? source.caveat}>{run?.detail ?? source.caveat}</small><span>{run?.durationMs != null && <small>{run.durationMs} ms</small>}<button onClick={() => refreshOne(source.id, source.name)} disabled={Boolean(refreshing) || Boolean(refreshingSource)}><RefreshCw className={refreshingSource === source.id ? "refresh-spin" : ""} size={11} /> Check</button>{source.url && <a href={source.url} target="_blank" rel="noreferrer">Open <ExternalLink size={10} /></a>}</span></span></div>; })}
     </div>
   </section>;
 }

@@ -459,6 +459,13 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    setRefreshDetails([]);
+    setRefreshDetailsOpen(false);
+    setRefreshMessage("Ready to refresh current sources");
+    setLastRefreshAt(null);
+  }, [active]);
+
+  useEffect(() => {
     let activeRequest = true;
     fetch("/api/regulations")
       .then((response) => response.json())
@@ -779,7 +786,7 @@ export default function Home() {
                 <div className="catalog-row catalog-head"><span>Source</span><span>Type</span><span>Method</span><span>Coverage</span><span>Cadence</span><span>Status</span></div>
                 {visibleSources.map((source) => <div className="catalog-row" key={source.name}><span><i><Database size={15} /></i><b>{source.name}</b><small>{source.owner}</small></span><span>{source.type}</span><span>{source.method}</span><span>{source.coverage}</span><span>{source.cadence}</span><span><mark className={source.status === "Ready" ? "ready" : source.status === "Mapped" ? "mapped" : "progress"}>{source.status}</mark></span></div>)}
               </div>
-              <div className="coverage-policy"><ShieldCheck size={20} /><div><strong>Publication rule</strong><p>No unsourced claim is eligible for an executive brief, market view, competitor profile, or exported battlecard.</p></div><button>View quality rules <ArrowUpRight size={14} /></button></div>
+              <div className="coverage-policy"><ShieldCheck size={20} /><div><strong>Publication rule</strong><p>No unsourced claim is eligible for an executive brief, market view, competitor profile, or exported battlecard.</p></div><button onClick={() => selectNavigation("Data Operations")}>Open quality checks <ArrowUpRight size={14} /></button></div>
             </section>
           ) : (
             <>
@@ -794,7 +801,7 @@ export default function Home() {
                 <nav className="product-domain-nav" aria-label="Product intelligence areas"><button className={selectedProductDomain === "Sustainability" ? "active" : ""} onClick={() => setSelectedProductDomain("Sustainability")}><Leaf size={15} /><b>Sustainability</b></button><button className={selectedProductDomain === "Contractor Management" ? "active" : ""} onClick={() => setSelectedProductDomain("Contractor Management")}><Network size={15} /><b>Contractor Management</b></button></nav>
                 <div className="product-domain-brief panel"><div><span className="panel-kicker">Product intelligence</span><h2>{selectedProductDomain}</h2><p>{activeProductDomain.summary}</p></div><span><small>Primary users</small><b>{activeProductDomain.buyers}</b></span><span><small>Workflow scope</small><b>{activeProductDomain.workflows.length} governed workflows</b></span><span><small>Decision signals</small><b>{activeProductDomain.decisionSignals.length} monitored lenses</b></span></div>
                 <div className="product-domain-lanes"><article className="panel"><span className="section-label">Workflow map</span>{activeProductDomain.workflows.map((item, index) => <div key={item}><i>{String(index + 1).padStart(2, "0")}</i><b>{item}</b></div>)}</article><article className="panel"><span className="section-label">Executive decision signals</span>{activeProductDomain.decisionSignals.map((item) => <div key={item}><CircleDot size={11} /><b>{item}</b></div>)}</article></div>
-                <div className="domain-grid"><div className="panel"><span className="section-label">Questions this domain must answer</span>{activeProductDomain.questions.map((question) => <button key={question}>{question}<ArrowRight size={13} /></button>)}</div><div className="panel"><span className="section-label">Specialist competitor set</span><div className="domain-tags">{activeProductDomain.competitors.map((competitor) => <button key={competitor} onClick={() => { const profile = competitors.find((item) => item.name === competitor); if (profile) openCompetitor(profile.id); }}>{competitor}<ChevronRight size={12} /></button>)}</div></div><div className="panel"><span className="section-label">Required evidence layers</span>{activeProductDomain.evidence.map((item) => <span className="evidence-line" key={item}><CircleDot size={11} />{item}</span>)}</div></div>
+                <div className="domain-grid"><div className="panel"><span className="section-label">Questions this domain must answer</span>{activeProductDomain.questions.map((question) => <span className="domain-question" key={question}>{question}</span>)}</div><div className="panel"><span className="section-label">Specialist competitor set</span><div className="domain-tags">{activeProductDomain.competitors.map((competitor) => <button key={competitor} onClick={() => { const profile = competitors.find((item) => item.name === competitor); if (profile) openCompetitor(profile.id); }}>{competitor}<ChevronRight size={12} /></button>)}</div></div><div className="panel"><span className="section-label">Required evidence layers</span>{activeProductDomain.evidence.map((item) => <span className="evidence-line" key={item}><CircleDot size={11} />{item}</span>)}</div></div>
                 <div className="domain-roadmap panel"><ShieldCheck size={16} /><span><b>Evidence rule</b> Capability and market-strength claims require a named source, retrieval date, evidence class, and review status.</span></div>
               </section>}
               {active === "Enforcement" && <EnforcementWorkspace />}
@@ -827,7 +834,7 @@ export default function Home() {
                   <div className="drawer-section"><span className="section-label">Evidence</span><p>{selected.evidence}</p></div>
                   <div className="drawer-section"><span className="section-label">Method & caveat</span><p>{selected.methodology}</p></div>
                   <div className="drawer-section"><span className="section-label">Connected dimensions</span><div className="dimension-group"><b>Industries</b><div>{selected.industries.map((item) => <span key={item}>{item}</span>)}</div></div><div className="dimension-group"><b>Geography</b><div>{selected.geographies.map((item) => <span key={item}>{item}</span>)}</div></div>{selected.agencies.length > 0 && <div className="dimension-group"><b>Agencies</b><div>{selected.agencies.map((item) => <span key={item}>{item}</span>)}</div></div>}</div>
-                  <div className="drawer-section related-section"><span className="section-label">Related intelligence</span>{selected.related.map((item) => <button key={item}>{item}<ArrowRight size={13} /></button>)}</div>
+                  <div className="drawer-section related-section"><span className="section-label">Related intelligence</span>{selected.related.map((item) => <span className="related-item" key={item}>{item}</span>)}</div>
                 </aside>
               </section>}
             </>

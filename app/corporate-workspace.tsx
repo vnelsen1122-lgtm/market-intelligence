@@ -106,7 +106,7 @@ function ActivityView({ filtered, selected, onSelect, domain, onDomain }: {
 
   return <>
     <div className="corporate-visual-grid">
-      <article className="panel corporate-quarter-chart"><header><div><span className="section-label">Market tempo</span><h3>Strategic events by quarter</h3></div><mark>Announcement date</mark></header><div>{quarters.map(([label, count]) => <button key={label}><i><em style={{ height: `${Math.max(12, count / maxQuarter * 100)}%` }} /></i><strong>{count}</strong><b>{label}</b></button>)}</div></article>
+      <article className="panel corporate-quarter-chart"><header><div><span className="section-label">Market tempo</span><h3>Strategic events by quarter</h3></div><mark>Announcement date</mark></header><div>{quarters.map(([label, count]) => <span key={label}><i><em style={{ height: `${Math.max(12, count / maxQuarter * 100)}%` }} /></i><strong>{count}</strong><b>{label}</b></span>)}</div></article>
       <article className="panel corporate-domain-chart"><header><div><span className="section-label">Capability direction</span><h3>Where portfolios are expanding</h3></div><mark>{domain === "All domains" ? `${domainCounts.length} domains` : domain}</mark></header><div>{domainCounts.map((item) => <button className={domain === item.name ? "selected" : ""} onClick={() => onDomain(item.name)} key={item.name}><span><b>{item.name}</b><small>{item.count} move{item.count === 1 ? "" : "s"}</small></span><i><em style={{ width: `${item.count / maxDomain * 100}%` }} /></i><ChevronRight size={12} /></button>)}</div></article>
     </div>
 
